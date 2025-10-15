@@ -1,2 +1,155 @@
-# Cyber
-My Lab Practice
+1 — Overview & goals
+
+This lab replicates a small Windows AD environment to practice offensive and defensive techniques safely:
+
+Domain Controller: Windows Server 2019 (AD DS + DNS)
+
+Client: Windows 10 (domain-joined)
+
+Attacker: Kali Linux (BloodHound, Impacket, CrackMapExec, hashcat, etc.)
+
+Primary learning goals:
+
+AD enumeration (BloodHound, RPC, LDAP)
+
+Kerberos attacks (AS-REP, Kerberoast)
+
+Credential harvesting & lateral movement (Mimikatz, Pass-the-Hash/Ticket)
+
+C2 basics & OPSEC in a controlled environment
+
+Purple-team detection rules & log analysis
+
+2 — VirtualBox VM list & roles
+VM name (in VirtualBox)	Role	Snapshot names (recommended)
+DC-Server2019	Domain Controller (AD DS + DNS)	pre-DC-setup, post-DC-promo
+WIN10-Pro	Windows 10 client (domain-join)	pre-client-setup, post-client-join
+Kali-Attacker	Kali Linux (attacker tooling)	pre-attacker-setup
+
+Network adapters (per VM):
+
+Adapter 1: NAT (for host internet access, optional)
+
+Adapter 2: Internal Network (name: labnet) — used for AD traffic (DNS, SMB, Kerberos)
+
+Important: the Internal Network name must match exactly on all VMs (I use labnet).
+
+3 — IP addressing (static IPs for Internal Network)
+
+Use these static addresses on the Internal adapter (IPv4). These are example values — you can change them, but keep DNS pointing to the DC.
+
+Domain / DNS: lab.local (NetBIOS: LAB)
+
+DC (Server 2019) — Internal adapter
+
+IP: 192.168.56.10
+
+Subnet: 255.255.255.0
+
+Gateway: (leave blank)
+
+DNS: 127.0.0.1 (or 192.168.56.10)
+
+Windows 10 client — Internal adapter
+
+IP: 192.168.56.11
+
+Subnet: 255.255.255.0
+
+Gateway: (leave blank)
+
+DNS: 192.168.56.10
+
+Kali attacker — Internal adapter
+
+IP: 192.168.56.12
+
+Subnet: 255.255.255.0
+
+Gateway: (leave blank)
+
+DNS: (optional) 192.168.56.10 (useful for AD lookups)
+
+NAT adapter addresses (VirtualBox default) exist but are not used for domain traffic.
+
+4 — Accounts created (lab-only credentials)
+
+
+Domain: lab.local
+
+Domain Administrator: lab\Administrator — password set during DC promotion 
+
+Secondary domain admin: lab\labadmin — password ******* (added to Domain Admins)
+
+Standard user: lab\user1 — password ********
+
+Service account: lab\svc_backup — password **********
+
+Security: Use strong, unique passwords for any non-lab networks. When publishing, sanitize or remove these values.
+
+5 — High-level setup steps (what I did)
+
+Snapshot VMs: take pre-DC-setup / pre-client-setup / pre-attacker-setup.
+
+DC (Server 2019)
+
+Configure Internal adapter with static IP 192.168.56.10 (IPv4).
+
+Install Active Directory Domain Services role (Server Manager → Add Roles and Features).
+
+Promote to Domain Controller: add new forest lab.local, set DSRM password, complete promotion, reboot. Take snapshot post-DC-promo.
+
+Verify AD DS and DNS consoles. Export baseline AD info to C:\lab\baseline_Get-ADDomain.txt and C:\lab\ADUsers-list.txt.
+
+Win10 (Client)
+
+Upgrade to Windows 10 Pro if using Home (use generic Pro key to enable domain join).
+
+Configure Internal adapter with static IP 192.168.56.11, DNS 192.168.56.10.
+
+Join domain: System Properties → Change → Domain: lab.local → enter domain admin creds (e.g., lab\Administrator). Reboot. Snapshot post-client-join.
+
+Kali (Attacker)
+
+Configure Internal adapter with static IP 192.168.56.12.
+
+Install tooling: bloodhound, neo4j, impacket, crackmapexec, hashcat, john, wireshark (see Week 1 checklist). Start Neo4j and BloodHound GUI.
+
+BloodHound collection
+
+Copy Invoke-BloodHound.ps1 to Win10 (host from Kali temporarily), snapshot Win10 again, run a limited SharpHound collection (LocalAdmin), import into BloodHound. Save results.
+
+6 — Exact verification commands (run after configuration)
+
+On DC (Server 2019) — PowerShell / CMD:
+
+# verify AD
+Get-ADDomain
+Get-ADForest
+
+# verify services
+Get-Service -Name NTDS, DNS, Netlogon
+
+# show ip
+ipconfig /all
+
+
+On Win10 (CMD / PowerShell):
+
+ipconfig /all
+nslookup lab.local 192.168.56.10
+ping 192.168.56.10
+systeminfo | findstr /B /C:"Domain"
+whoami
+
+
+On Kali (terminal):
+
+ping -c 3 192.168.56.10
+nslookup lab.local 192.168.56.10
+# start neo4j / bloodhound
+sudo systemctl enable --now neo4j
+bloodhound
+
+
+If nslookup lab.local resolves to the DC IP and ping succeeds, domain join should work.
